@@ -1,0 +1,10 @@
+#!/bin/bash
+# jevbench launcher. Works even if the editable install's .pth file is hidden/skipped (e.g. iCloud-synced Desktop).
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+if [ ! -x "$ROOT/.venv/bin/python" ]; then
+  echo "Environment missing. Run: bash scripts/setup.sh" >&2
+  exit 1
+fi
+export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
+exec "$ROOT/.venv/bin/python" -m jevbench.cli "$@"

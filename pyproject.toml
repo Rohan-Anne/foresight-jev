@@ -1,0 +1,42 @@
+[project]
+name = "jevbench"
+version = "0.1.0"
+description = "Foresight's shared harness for measuring Jev computer-use overhead (calls + input tokens) against task success."
+requires-python = ">=3.12"
+dependencies = [
+    "jev-ultrafast",
+    "httpx[http2]>=0.28,<1",
+    "pyarrow>=17",
+    "lxml>=5",
+]
+
+[project.scripts]
+jevbench = "jevbench.cli:main"
+
+[tool.uv.sources]
+# Upstream runner, unmodified. Pinned: changing this is a benchmark-version change (re-run baselines).
+jev-ultrafast = { git = "https://github.com/browser-use/jev-ultrafast", rev = "86e0096bf086cc327dccfc365e6cf06af38ac7e6" }
+
+[dependency-groups]
+dev = ["pytest>=8.4,<9", "ruff>=0.14,<1"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["jevbench"]
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# Data tables (catalogs, task instantiations) read better unwrapped.
+"jevbench/sites/*.py" = ["E501"]
+"jevbench/suites/core.py" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
