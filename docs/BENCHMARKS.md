@@ -69,6 +69,16 @@ Deviations, all infrastructure only:
 - Reproducing the paper's Table 2 numbers for that model shows that data loading, candidates and scoring are faithful.
 - Results go to `results/calibration/`.
 
+Result for MindAct Flan-T5-L (`osunlp/MindAct_ActionPrediction_flan-t5-large`), full original test splits, top-50 candidates, macro averages, run on Apple MPS (Dec 3 to 4, 2026). Folder: `results/calibration/mindact-flan-t5-large/`.
+
+| Split | Tasks / steps | Element Acc (ours / paper) | Op F1 (ours / paper) | Step SR (ours / paper) | Task SR (ours / paper) |
+|---|---|---|---|---|---|
+| test_task | 252 / 2,094 | 53.2 / 53.4 | 75.1 / 75.7 | 49.4 / 50.3 | 6.3 / 7.1 |
+| test_website | 177 / 1,373 | 40.4 / 39.2 | 66.6 / 67.1 | 35.1 / 35.3 | 1.1 / 1.1 |
+| test_domain | 912 / 5,911 | 39.2 / 39.7 | 65.9 / 67.2 | 35.9 / 37.3 | 2.5 / 2.7 |
+
+Every metric is within 1.4 points of the paper's Table 2, so data loading, candidates and scoring reproduce the published protocol. Our numbers are slightly lower on most metrics. The cause is not established. The MPS device is one candidate.
+
 **Jev's input (the agent's own observation format):**
 - Candidates become Jev observed actions: inputs and textareas (and labels or wrappers containing exactly one) become TYPE_TEXT + CLICK; selects (or wrappers containing exactly one) become one SELECT per non-selected option; everything else becomes CLICK.
 - Labels come from visible text, else `aria_label` / `title` / `alt` / `placeholder` / `value` / `name`. Unnamed dropdowns are named from nearby text.
