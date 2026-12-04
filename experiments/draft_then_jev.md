@@ -69,12 +69,19 @@ measured offline against the gold node ids.
 Mac's GPU (MPS) or CUDA, and about 1–2 s per call on an Apple-silicon laptop.
 ```
 python -m venv ~/laya-env && ~/laya-env/bin/pip install laya huggingface_hub
-~/laya-env/bin/hf download cklxx/laya-browser --local-dir ~/laya-browser
+~/laya-env/bin/hf download cklxx/laya-browser --revision 645cf366a2ae35f1086e8c20eff48f909bb49206 --local-dir ~/laya-browser
 cd ~/laya-browser && ~/laya-env/bin/python laya_browser.py serve --port 8791     # wait for "laya-browser on http://127.0.0.1:8791"
 curl -s http://127.0.0.1:8791/health                                           # {"ok": true, "model": "cklxx/laya-browser"}
 ```
-If Laya runs elsewhere, set `JEVBENCH_DRAFT_URL=http://host:port` in `.env`. If it is not reachable, every step
-fails with "Laya drafter not reachable…": the run never silently falls back to plain Jev.
+If Laya runs elsewhere, set `JEVBENCH_LAYA_URL=http://host:port` in `.env` (the same setting `--backend laya`
+uses). If it is not reachable, every step fails with "Laya drafter not reachable…": the run never silently falls
+back to plain Jev.
+
+About the model: `cklxx/laya-browser` is a community fine-tune (Apache-2.0, one author, about 300 downloads), not a
+TypeSafe release. Its server runs Python code from the downloaded repo, so the download above is pinned to the
+revision that was reviewed (September 29, 2026). Its model card lists `osunlp/Mind2Web` among its training data
+without naming the split, so Laya's own Mind2Web scores may be inflated. This does not affect Jev runs, where Laya
+only drafts.
 
 **2. Set `TYPESAFE_API_KEY` in `.env`** as usual (`./jb doctor` shows it).
 
@@ -92,15 +99,18 @@ subset can be compared.
 - "Jev calls/step" above 1.0 is the rescue rate.
 - "Aux tokens/step" is the Laya draft. It runs locally, so it is not in the Jev cost verdict, but it is reported
   next to it.
+- The verdict does not include time. Compare the Laya draft (median 515 ms on MPS in the pre-run check) with a Jev
+  call (median 155 ms in `results/baseline-test_task-100`): a draft on every step makes each step several times
+  slower unless it often skips Jev.
 
 Every draft logs a `draft` event in `events.jsonl`: whether it was accepted, the proposal and its confidence, the
 kept elements, the pruned probability mass, and whether a rescue happened. Paste the report under "Results" below.
 
 **Plumbing only (no key, free):** `./jb compare <variants> --backend mock --tasks 3 --out results/mock-draft`. With
-`JEVBENCH_DRAFT_URL=http://127.0.0.1:8791` set, the mock plays Jev while the real Laya drafts.
+`JEVBENCH_LAYA_URL=http://127.0.0.1:8791` set, the mock plays Jev while the real Laya drafts.
 
-**Stand-in (no key; Laya plays Jev, so the drafter must be smaller):** `JEVBENCH_JEV_URL=http://127.0.0.1:8791
-TYPESAFE_API_KEY=local-laya-not-jev ./jb compare prune_actions $V:LexPrune15 $V:LexPrune15Text --tasks 30`. The
+**Stand-in (no key; Laya plays Jev, so the drafter must be smaller):** `./jb compare prune_actions $V:LexPrune15
+$V:LexPrune15Text --backend laya --tasks 30`. The
 `laya_*` variants refuse to run here, because drafting with the policy itself is circular. Never report these
 numbers as Jev.
 
@@ -110,7 +120,7 @@ using the precision of accepted steps and the recall of Jev's choice in the kept
 ## Results
 
 ### Pre-run check: mock Jev + real Laya drafter (plumbing, 3 tasks, 20 steps; not evidence)
-`results/mock-jev-laya-draft`, with `JEVBENCH_DRAFT_URL=http://127.0.0.1:8791 --backend mock`.
+`results/mock-jev-laya-draft`, with `JEVBENCH_DRAFT_URL=http://127.0.0.1:8791 --backend mock` (that setting is now `JEVBENCH_LAYA_URL`).
 - 80/80 draft calls reached Laya (median 515 ms on MPS), were metered as `aux` and parsed. 0 step errors.
 - **Laya is rarely confident on Mind2Web pages.** P(op)·P(target) had a median of 0.018 and a maximum of 0.852, so
   `accept=0.9` never fired (0 skips).
@@ -139,3 +149,14 @@ Each technique had 5–6 error steps (invalid Laya responses).
   **Only the Jev run can show whether pruning is safe.**
 - Laya's low confidence on Mind2Web means its value as a drafter is best tested on replay or live runs (`./jb
   replay` / `./jb run`), where pages look like its training data. Mind2Web may understate it.
+
+## Evidence from Jev runs of related pruners (December 4, 2026)
+
+These come from `experiments/prune_llm.md`, not from a `draft_then_jev` run, but they bear on its variants:
+- **The 1,500-character text cut changes Jev's choices.** On real Jev (30 test_task tasks), steps where only the
+  text was cut got a different choice from plain Jev on 18.6% of steps, against 5.9% between two plain Jev runs.
+  Step SR held (−1.0 points, CI −3.1 to +1.1). Laya changed 0.3% of its decisions under the same cut, so Laya
+  stand-in results do not predict Jev's sensitivity to text. Treat the `text1500` variants as risky until a Jev run.
+- **The lexical drafter loses the human's action often.** In `./jb prune-eval` (500 train steps, k=50), keeping its
+  top 15 elements kept the human's action on 57.0% of expressible steps. Run any new drafter through `prune-eval`
+  before spending Jev calls on it. The bar is `prune_rules` (99.6% kept, −19% billed Jev tokens on 100 tasks).

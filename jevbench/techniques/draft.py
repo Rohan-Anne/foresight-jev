@@ -39,11 +39,11 @@ import os
 import re
 from urllib.parse import urlsplit
 
+from .. import config
 from ..metering import purpose
 from ..technique import Technique, act
 
 TARGET_KINDS = {"click": "CLICK", "fill": "TYPE_TEXT", "select": "SELECT"}
-DEFAULT_DRAFT_URL = "http://127.0.0.1:8791"
 
 
 def tokens(text):
@@ -212,12 +212,12 @@ class DraftThenJev(Technique):
     defaults: dict = {"drafter": "laya", "keep": 15, "text_chars": None, "accept": 0.9, "rescue": 0.5}
 
     def draft_url(self, cfg):
-        explicit = cfg.get("draft_url") or os.environ.get("JEVBENCH_DRAFT_URL")
+        explicit = cfg.get("draft_url") or config.setting("JEVBENCH_LAYA_URL")
         if explicit:
             return explicit
         if os.environ.get("TYPESAFE_MODEL") == "mock-jev":          # plumbing test: the mock speaks systemone
             return os.environ["JEVBENCH_JEV_URL"]
-        return DEFAULT_DRAFT_URL
+        return config.laya_url()
 
     def draft(self, request, cfg):
         drafter = cfg.get("drafter", "laya")

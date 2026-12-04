@@ -38,9 +38,9 @@ Plumbing check (free; not evidence):
 Stand-in run on local Laya. This is not Jev: it is labelled "laya" in the run folder name and never reported as a
 Jev result.
 ```
-JEVBENCH_JEV_URL=http://127.0.0.1:8791 ./jb compare <all 6 variants> --tasks 30 --split test_task --out results/laya-prune-probe
+./jb compare <all 6 variants> --backend laya --tasks 30 --split test_task --out results/laya-prune-probe
 ```
-Jev run (once a key exists): the same command without the URL override, `--tasks 100`, `--out results/prune-probe`.
+Jev run: the same command without `--backend laya`, with `--tasks 100` and `--out results/prune-probe`.
 
 ## Results — stand-in run 1 (Laya plays Jev; NOT a Jev result)
 `results/laya-prune-probe` · 30 test_task tasks, 327 steps, seed 0 · Laya 0.3B on MPS (Apple-silicon GPU) at 127.0.0.1:8791.
@@ -60,8 +60,10 @@ bytes sent).
 Each technique had 3–6 error steps (invalid Laya responses); the baseline had 5.
 
 ## Interpretation (stand-in)
-- **Cutting text to 1500 characters is free:** −15% tokens, the same decision on 99.7% of steps. Every pruner
-  should include it.
+- **Cutting text to 1500 characters is free for Laya:** −15% tokens, the same decision on 99.7% of steps. **It is not
+  free for Jev.** On real Jev (`experiments/prune_llm.md`, 30 test_task tasks), the same cut changed Jev's choice on
+  18.6% of the steps where only the text was cut, against 5.9% between two plain Jev runs. Step SR held within
+  noise. Do not add it to a pruner without a Jev check.
 - **Removing all text** saves more (−22%), but changes the decision on 45% of steps. Accuracy did not drop
   (+3.3 points, CI crosses 0), but the policy clearly reads the text, so this must be re-tested on Jev before use.
 - **Blind dropping** changes decisions about in proportion to `drop` (agreement 55% at 30%, 32% at 60%).
