@@ -33,11 +33,12 @@ The Mind2Web data (~1.5 GB) downloads automatically on the first `compare`.
 ```bash
 ./jb new my_technique --group A             # or B; creates jevbench/techniques/my_technique.py + an experiment card
 ./jb compare my_technique --backend mock --tasks 3      # free: checks your code runs (numbers are meaningless)
+./jb compare my_technique --backend laya --tasks 10     # free: develop on local Laya (see docs/TECHNIQUES.md)
 ./jb compare my_technique                   # real: 30 tasks (~220 steps), ~450 Jev calls
 ./jb compare my_technique --tasks 100 --noise-floor     # final numbers
 ```
 
-How to write a technique: [docs/TECHNIQUES.md](docs/TECHNIQUES.md). Two worked examples:
+How to write a technique: [docs/TECHNIQUES.md](docs/TECHNIQUES.md) has a step-by-step tutorial (scaffold, unit test, free checks, real run, reading the report), the full interface reference, and common pitfalls. Worked examples:
 - Group A, skip Jev calls: `techniques/memory_replay.py`
 - Group B, shrink Jev's input: `techniques/prune_actions.py`
 
@@ -57,7 +58,7 @@ This runs the **full original test splits** (the paper's) with the **official sc
 | Element Acc / Op F1 | Right element / right operation and value (the standard Mind2Web metrics) |
 | **Agree w/ baseline** | % of steps where the technique chose exactly what plain Jev chose |
 | **Jev calls/step** | Fewer = Group A savings |
-| **Jev tokens/step** | Input tokens **as billed by Jev** (`usage.input_tokens`). Fewer = Group B savings |
+| **Jev tokens/step** | Input tokens **as billed by Jev** (`usage.input_tokens`). Fewer = Group B savings. On a backend that bills nothing (Laya), it's Jev's estimated bill for the same requests, and the report says so |
 | Aux tokens/step | Tokens your technique's own helper models used (counted against you) |
 | Jev-free steps | % of steps decided without calling Jev |
 | **Verdict** | **SUPPORTED** = cheaper (CI excludes 0) **and** step SR not worse by more than 5 points (CI). Otherwise REJECTED / NOT SUPPORTED / INCONCLUSIVE. **PRELIMINARY** below 20 tasks. |

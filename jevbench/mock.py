@@ -159,6 +159,10 @@ def make_handler():
                     content = {"answer": f"Reached {context.get('final_title') or context.get('final_url', '')}"}
                 elif '"steps"' in system or "sub-goal" in system.lower():
                     content = {"steps": [context.get("goal", user)]}
+                elif '{"drop"' in system:
+                    content = {"drop": []}
+                elif '{"keep"' in system:
+                    content = {"keep": [int(n) for n in re.findall(r"^\[(\d+)\]", user, re.M)]}
                 elif isinstance(context, dict) and "field" in context:
                     content = {"text": text_value(context)}
                 else:

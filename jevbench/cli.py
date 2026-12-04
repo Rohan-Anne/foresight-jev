@@ -182,6 +182,12 @@ def cmd_mind2web(args):
         print(f"exported {n} steps -> {args.out}")
 
 
+def cmd_prune_eval(args):
+    from . import prune_eval
+
+    prune_eval.run(args)
+
+
 def cmd_compare(args):
     """The simple path: Mind2Web accuracy + Jev cost, technique(s) vs plain Jev, one command."""
     import copy as _copy
@@ -496,6 +502,15 @@ def main(argv=None):
     p.set_defaults(fn=cmd_memory)
 
     sub.add_parser("mock", help="run the free mock Jev/text server standalone").set_defaults(fn=cmd_mock)
+
+    p = sub.add_parser("prune-eval", help="Group B pruner check without Jev calls: gold kept vs tokens saved")
+    p.add_argument("--technique", required=True)
+    p.add_argument("--config", help="inline JSON or path to a .json file")
+    p.add_argument("--data", default="resources/mind2web/train.jsonl", help="output of ./jb mind2web export")
+    p.add_argument("--steps", type=int, default=500)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", required=True)
+    p.set_defaults(fn=cmd_prune_eval)
 
     p = sub.add_parser("new", help="scaffold a technique + experiment card")
     p.add_argument("name")
