@@ -308,19 +308,25 @@ Owner:
 Group: {group}  (A = fewer Jev calls, B = cheaper Jev calls, planner)
 Technique: jevbench/techniques/{name}.py  (version 1)
 
-## Hypothesis (write BEFORE running on test)
-- Cost: reduces mean Jev requests per episode by >= __% OR mean Jev input tokens by >= __%
-- Accuracy: task success non-inferior to baseline within margin __ (default 5 percentage points)
-- Step agreement with Jev (replay): >= __%
+Guide: docs/TECHNIQUES.md
 
-## Plan
-1. Develop on `--split dev` (and replay on train/dev recordings). Never tune on test.
-2. Freeze: commit the technique, bump `version`.
-3. Test campaign (same run as baseline):
-   ./jevbench run --techniques baseline {name} --split test --trials 3 --out results/{name}-test-v1
-4. Replay: ./jevbench replay --source results/<baseline campaign> --technique {name} --jev reference|live
+## Idea
+What the technique does and why it should save Jev calls or tokens.
 
-## Results (paste report.md tables; link the campaign folder)
+## Hypothesis (write BEFORE running on a test split)
+- Cost: reduces Jev calls/step by >= __% OR Jev input tokens/step by >= __%
+- Accuracy: step SR non-inferior to baseline within __ points (default 5)
+- Agreement with baseline: >= __% (plain Jev agrees with itself on about 92%)
+- Group B: gold action kept in `./jb prune-eval` >= __%
+
+## Development log (train split only)
+| Version | Config | Command / folder | Result |
+|---|---|---|---|
+
+## Final run (frozen version)
+   ./jb compare {name} --tasks 100 --noise-floor --out results/{name}-test_task-v1
+
+## Results (paste report.md tables; link the run folder)
 
 ## Interpretation / failure analysis
 
@@ -391,7 +397,7 @@ def main(argv=None):
     p.add_argument("--max-decisions", type=int, help="decision budget (default 2x max-steps)")
     p.add_argument("--timeout", type=int, help="seconds per episode (default: core 240, live 600)")
     p.add_argument("--no-judge", action="store_true", help="live suites: skip WebJudge now (run ./jb judge later)")
-    p.add_argument("--backend", default="jev", choices=["jev", "mock"])
+    p.add_argument("--backend", default="jev", choices=config.BACKENDS)
     p.add_argument("--margin", type=float, default=0.05, help="non-inferiority margin on success (absolute)")
     p.add_argument("--max-jev-requests", type=int, help="hard cap on Jev requests for the whole campaign")
     p.add_argument("--seed", type=int, default=0)
@@ -416,7 +422,7 @@ def main(argv=None):
                    help="one or more splits; for external comparison use all three test splits with --full")
     p.add_argument("--config", nargs="*")
     p.add_argument("--k", type=int, default=50)
-    p.add_argument("--backend", default="jev", choices=["jev", "mock"])
+    p.add_argument("--backend", default="jev", choices=config.BACKENDS)
     p.add_argument("--max-jev-requests", type=int)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--resume", action="store_true", help="continue an interrupted run in the same --out")
@@ -458,7 +464,7 @@ def main(argv=None):
     p.add_argument("--tasks", type=int, help="number of tasks to sample (deterministic); omit for the full split")
     p.add_argument("--dataset", default="original", choices=["original", "multimodal"])
     p.add_argument("--k", type=int, default=50, help="candidates per step (MindAct top-K)")
-    p.add_argument("--backend", default="jev", choices=["jev", "mock"])
+    p.add_argument("--backend", default="jev", choices=config.BACKENDS)
     p.add_argument("--max-jev-requests", type=int)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--resume", action="store_true")
@@ -476,7 +482,7 @@ def main(argv=None):
     p.add_argument("--source-technique", default="baseline")
     p.add_argument("--split", choices=["train", "dev", "test"])
     p.add_argument("--jev", default="reference", choices=["reference", "live"])
-    p.add_argument("--backend", default="jev", choices=["jev", "mock"])
+    p.add_argument("--backend", default="jev", choices=config.BACKENDS)
     p.add_argument("--max-jev-requests", type=int)
     p.add_argument("--limit", type=int, help="max episodes")
     p.add_argument("--seed", type=int, default=0)

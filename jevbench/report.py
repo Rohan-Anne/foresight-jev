@@ -13,9 +13,10 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from . import config, stats
+from . import config, metering, stats
 
-COST_FIELDS = ["jev_requests", "jev_input_tokens_est", "jev_input_tokens_reported", "text_requests",
+COST_FIELDS = ["jev_requests", "jev_input_tokens_est", "jev_input_tokens_reported", "jev_input_tokens_billed_est",
+               "text_requests",
                "text_input_tokens_est", "aux_requests", "aux_input_tokens_est", "local_model_calls", "local_model_ms",
                "model_wait_ms", "episode_ms"]
 
@@ -23,7 +24,9 @@ COST_FIELDS = ["jev_requests", "jev_input_tokens_est", "jev_input_tokens_reporte
 def load_rows(folder: Path):
     rows = []
     for path in sorted((folder / "episodes").glob("*/result.json")):
-        rows.append(json.loads(path.read_text()))
+        row = json.loads(path.read_text())
+        metering.backfill_billed_estimate(row)
+        rows.append(row)
     return rows
 
 
@@ -44,6 +47,7 @@ def technique_summary(rows, trials, seed=0):
         r["step_ratio"] = (r["actions"] / r["oracle_steps"]) if r["success"] and r.get("oracle_steps") else None
     out = {
         "episodes": n, "tasks": len(per_task_success), "successes": successes,
+        "jev_token_field": metering.jev_token_field(rows),
         "success_rate": success, "success_ci": [lo, hi],
         "strict_success_rate": stats.mean([r["strict_success"] for r in rows]),
         "unverified": sum(1 for r in rows if r.get("eval_status") == "error"),
@@ -84,9 +88,9 @@ def comparisons(by_tech, margin, seed=0):
     for name, rows in by_tech.items():
         if name == "baseline":
             continue
-        token_field = ("jev_input_tokens_reported"
-                       if all(r.get("jev_input_tokens_reported") is not None for r in base + rows)
-                       else "jev_input_tokens_est")
+        for r in base + rows:
+            metering.backfill_billed_estimate(r)
+        token_field = metering.jev_token_field(base + rows)
         success = stats.paired(base, rows, "success", seed=seed)
         calls = stats.paired(base, rows, "jev_requests", relative=True, seed=seed)
         tokens = stats.paired(base, rows, token_field, relative=True, seed=seed)
@@ -116,8 +120,8 @@ def breakdown(by_tech, key):
 
 def warnings(manifest, rows, summaries):
     w = []
-    if manifest.get("backend") == "mock":
-        w.append("MOCK BACKEND: these numbers test the plumbing only. They are NOT Jev results and must not be reported.")
+    if manifest.get("backend") in config.BACKEND_WARNINGS:
+        w.append(config.BACKEND_WARNINGS[manifest["backend"]])
     models = sorted({m for s in summaries.values() for m in s["jev_models"]})
     if len(models) > 1:
         w.append(f"Jev reported multiple model versions during this campaign: {models}. Comparisons may be confounded.")
@@ -140,9 +144,9 @@ def warnings(manifest, rows, summaries):
         w.append(f"Only {tasks} tasks: confidence intervals will be wide. Use the full test split for claims.")
     if manifest.get("trials", 1) < 3:
         w.append("Fewer than 3 trials per task: reliability (pass^k) and run-to-run variance are not measured.")
-    if any(r.get("jev_input_tokens_reported") is None for r in rows if r.get("jev_requests")):
-        w.append("Jev did not report usage on every request; token comparisons use the chars/4 estimate on the "
-                 "exact request bytes.")
+    if metering.jev_token_field(rows) != "jev_input_tokens_reported":
+        w.append("The backend did not report a real Jev bill on every request; token comparisons use the Jev billing "
+                 "estimate from request size.")
     return w
 
 
@@ -215,8 +219,8 @@ def main_table(summary):
             "Jev-free decisions", "Median s"]
     rows = []
     for name, s in summary["summaries"].items():
-        tok = s["jev_input_tokens_reported"].get("mean")
-        tok = tok if tok is not None else s["jev_input_tokens_est"]["mean"]
+        tok = s[s.get("jev_token_field", "jev_input_tokens_reported")].get("mean")
+        tok = tok if tok is not None else s["jev_input_tokens_billed_est"]["mean"]
         pk = s["pass_k"]["pass_hat_k"] if s["pass_k"] else None
         aux = f"{num(s['aux_requests']['mean'])} ({num(s['aux_input_tokens_est']['mean'], 0)})"
         rows.append([name, pct(s["success_rate"]) + ci(s["success_ci"]), pct(pk), num(s["jev_requests"]["mean"]),

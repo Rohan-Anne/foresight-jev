@@ -62,6 +62,8 @@ def run(args):
     out.mkdir(parents=True)
     config.apply_browser_env()
     os.environ.update(config.backend_env(args.backend))
+    if args.jev == "live":
+        config.check_backend(args.backend)
     from jev_ultrafast import model
 
     model_choose = model.choose

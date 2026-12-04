@@ -29,6 +29,37 @@ def estimate_tokens(text: str) -> int:
     return math.ceil(len(text) / 4) if text else 0
 
 
+# Jev bills by request size: billed input tokens ~= SLOPE * estimate_tokens(request body) + INTERCEPT, per request.
+# Fit on results/baseline-test_task-100 (1,602 Jev calls, median absolute error 5.8%). Used when the backend does
+# not bill (Laya reports 0) or for offline estimates, so costs stay in Jev's units whichever model answers.
+JEV_BILLED_SLOPE, JEV_BILLED_INTERCEPT = 2.135, -2760.0
+
+
+def jev_billed_estimate(body_tokens_est: int) -> float:
+    return max(0.0, JEV_BILLED_SLOPE * body_tokens_est + JEV_BILLED_INTERCEPT)
+
+
+def jev_token_field(rows) -> str:
+    """Token field for cost comparisons: Jev's reported usage when every request reported a real bill, otherwise the
+    billing estimate from request size (backends such as Laya report 0)."""
+    reported = [r.get("jev_input_tokens_reported") for r in rows if r.get("jev_requests")]
+    if reported and all(v is not None for v in reported) and any(v > 0 for v in reported):
+        return "jev_input_tokens_reported"
+    return "jev_input_tokens_billed_est"
+
+
+def backfill_billed_estimate(row: dict) -> None:
+    """Rows recorded before the billing estimate existed: derive it from the stored size estimate."""
+    if "jev_input_tokens_billed_est" not in row:
+        requests = row.get("jev_requests") or 0
+        row["jev_input_tokens_billed_est"] = max(0.0, JEV_BILLED_SLOPE * (row.get("jev_input_tokens_est") or 0)
+                                                 + JEV_BILLED_INTERCEPT * requests)
+
+
+TOKEN_SOURCES = {"jev_input_tokens_reported": "reported by Jev",
+                 "jev_input_tokens_billed_est": "estimated Jev billing (from request size; backend reports none)"}
+
+
 def _reported_usage(data):
     usage = data.get("usage") if isinstance(data, dict) else None
     if not isinstance(usage, dict):
@@ -124,6 +155,8 @@ class MeteredTransport(httpx.BaseTransport):
             "input_tokens_est": estimate_tokens(body),
             "model_requested": requested_model,
         }
+        if backend == "jev":
+            row["input_tokens_billed_est"] = jev_billed_estimate(row["input_tokens_est"])
         started = time.perf_counter()
         _metered.active = True
         try:
@@ -222,6 +255,7 @@ def summarize(events) -> dict:
         out[f"{backend}_input_tokens_reported"] = (
             sum(reported) if rows and all(isinstance(r, (int, float)) for r in reported) else None)
         out[f"{backend}_ms"] = sum(e.get("ms", 0) for e in rows)
+    out["jev_input_tokens_billed_est"] = sum(e.get("input_tokens_billed_est", 0) for e in http if e["backend"] == "jev")
     local = [e for e in events if e["event"] == "local_model"]
     out["local_model_calls"] = len(local)
     out["local_model_ms"] = sum(e.get("ms", 0) for e in local)

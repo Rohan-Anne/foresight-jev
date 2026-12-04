@@ -57,3 +57,13 @@ def test_load_builtin_and_file(tmp_path):
     path = tmp_path / "mine.py"
     path.write_text("from jevbench.technique import Technique\nclass Mine(Technique):\n    name='mine'\n")
     assert issubclass(load_technique(f"{path}:Mine"), Technique)
+
+
+def test_laya_backend_routes_jev_calls_to_local_laya_and_fails_fast_when_down(monkeypatch):
+    from jevbench import config
+
+    monkeypatch.setenv("JEVBENCH_LAYA_URL", "http://127.0.0.1:9/")
+    env = config.backend_env("laya")
+    assert env["JEVBENCH_JEV_URL"] == "http://127.0.0.1:9" and env["TYPESAFE_MODEL"] == "laya-browser"
+    with pytest.raises(SystemExit, match="Laya is not answering"):
+        config.check_backend("laya")

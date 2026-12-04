@@ -81,7 +81,36 @@ def backend_env(backend: str) -> dict:
         }
     if backend == "jev":
         return {"JEVBENCH_JEV_URL": setting("JEVBENCH_JEV_URL", JEV_DEFAULT_URL)}
+    if backend == "laya":
+        return {"JEVBENCH_JEV_URL": laya_url(), "TYPESAFE_API_KEY": "local", "TYPESAFE_MODEL": "laya-browser"}
     raise ValueError(f"Unknown backend {backend!r}")
+
+
+BACKENDS = ("jev", "laya", "mock")
+BACKEND_WARNINGS = {
+    "mock": "MOCK backend: plumbing test only. These numbers are not Jev results and must not be reported.",
+    "laya": "LAYA backend: development only. Laya answered instead of Jev, so accuracy and agreement are Laya's; "
+            "token costs are Jev's estimated bill for the same requests. Re-tune on Jev before any final run.",
+}
+
+
+def laya_url() -> str:
+    return setting("JEVBENCH_LAYA_URL", "http://127.0.0.1:8791").rstrip("/")
+
+
+def check_backend(backend: str) -> None:
+    """Fail fast with setup instructions when a local backend is not running."""
+    if backend != "laya":
+        return
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(laya_url(), timeout=5) as response:
+            response.read()
+    except OSError as error:
+        raise SystemExit(f"Laya is not answering at {laya_url()} ({error}). Start it with "
+                         "`python laya_browser.py serve --port 8791` from the laya-model folder, or set "
+                         "JEVBENCH_LAYA_URL.") from error
 
 
 def file_hash(paths) -> str:

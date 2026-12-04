@@ -178,6 +178,7 @@ def start_infrastructure(backend, headless=True):
         browser.ensure_text_model()
         from .answer import check_text_helper
         os.environ.update(config.backend_env(backend))
+        config.check_backend(backend)
         check_text_helper()
     if not headless and browser.running_headless():
         print("Restarting the dedicated Chrome with a visible window (live websites often block headless browsers).")

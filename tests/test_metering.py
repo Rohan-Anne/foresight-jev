@@ -89,3 +89,30 @@ def test_socket_guard_refuses_unmetered_model_connections(tmp_path):
     finally:
         socket.socket.connect = original
         server.server_close()
+
+
+def test_backend_that_bills_nothing_is_costed_at_jevs_estimated_bill(tmp_path):
+    reply = {"answers": {}, "model": "laya-browser", "usage": {"input_tokens": 0, "output_tokens": 0}}
+    client, recorder = make_client(tmp_path, lambda r: httpx.Response(200, json=reply))
+    with metering.purpose("jev_decision"):
+        client.post("https://api.typesafe.ai/v1/systemone", json={"state": {"page": "x" * 20000}})
+    event = next(e for e in recorder.events() if e["event"] == "http")
+    assert event["input_tokens_billed_est"] == metering.jev_billed_estimate(event["input_tokens_est"]) > 0
+    summary = metering.summarize(recorder.events())
+    assert summary["jev_input_tokens_reported"] == 0 and summary["jev_input_tokens_billed_est"] > 0
+
+
+def test_token_field_uses_real_bills_only():
+    billed = {"jev_requests": 1, "jev_input_tokens_reported": 7000}
+    zero = {"jev_requests": 1, "jev_input_tokens_reported": 0}
+    missing = {"jev_requests": 1, "jev_input_tokens_reported": None}
+    jev_free = {"jev_requests": 0, "jev_input_tokens_reported": 0}
+    assert metering.jev_token_field([billed, jev_free]) == "jev_input_tokens_reported"
+    assert metering.jev_token_field([zero, zero]) == "jev_input_tokens_billed_est"
+    assert metering.jev_token_field([billed, missing]) == "jev_input_tokens_billed_est"
+
+
+def test_old_rows_get_a_billing_estimate_per_request():
+    row = {"jev_requests": 2, "jev_input_tokens_est": 4000}
+    metering.backfill_billed_estimate(row)
+    assert row["jev_input_tokens_billed_est"] == pytest.approx(2.135 * 4000 - 2 * 2760)

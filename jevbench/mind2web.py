@@ -452,6 +452,7 @@ def run(args):
     out.mkdir(parents=True, exist_ok=True)
     config.apply_browser_env()
     os.environ.update(config.backend_env(args.backend))
+    config.check_backend(args.backend)
     from jev_ultrafast import model
 
     servers = []
@@ -540,6 +541,7 @@ def run(args):
                                  "gold": {"in_candidates": False, "expressible": False, "op": None, "value": "",
                                           "backend_node_ids": []}, "candidates": 0, "status": "unconverted",
                                  **ZERO_SCORES, "jev_requests": 0, "jev_input_tokens_est": 0,
+                                 "jev_input_tokens_billed_est": 0,
                                  "jev_input_tokens_reported": 0, "text_requests": 0, "aux_requests": 0,
                                  "aux_input_tokens_est": 0}
                         rows.append(entry)
@@ -593,6 +595,8 @@ def run(args):
                             raise SystemExit("Jev request budget exhausted; results so far are in " + str(out))
                     new = [e for e in recorder.events()[before:] if e["event"] == "http"]
                     entry["jev_requests"] = sum(1 for e in new if e["backend"] == "jev")
+                    entry["jev_input_tokens_billed_est"] = sum(e.get("input_tokens_billed_est", 0) for e in new
+                                                               if e["backend"] == "jev")
                     entry["jev_input_tokens_est"] = sum(e.get("input_tokens_est", 0) for e in new
                                                         if e["backend"] == "jev")
                     # Billed tokens: answered requests must report usage; unanswered ones (connection failures)
@@ -644,11 +648,9 @@ def backfill_official(r):
 
 
 def token_field(rows):
-    """Use Jev's billed input tokens when every row has them; otherwise the chars/4 estimate."""
-    usable = [r for r in rows if r.get("jev_requests")]
-    if usable and all(r.get("jev_input_tokens_reported") is not None for r in usable):
-        return "jev_input_tokens_reported"
-    return "jev_input_tokens_est"
+    for r in rows:
+        metering.backfill_billed_estimate(r)
+    return metering.jev_token_field(rows)
 
 
 def summarize(rows, names):
@@ -701,7 +703,7 @@ def summarize(rows, names):
             "jev_requests_per_step": stats.mean([r["jev_requests"] for r in rs]),
             "jev_input_tokens_per_step_est": stats.mean([r["jev_input_tokens_est"] for r in rs]),
             "jev_input_tokens_per_step": stats.mean([r[token_field(rs)] or 0 for r in rs]),
-            "token_source": "reported by Jev" if token_field(rs).endswith("reported") else "estimated (chars/4)",
+            "token_source": metering.TOKEN_SOURCES[token_field(rs)],
             "aux_requests_per_step": stats.mean([r["aux_requests"] for r in rs]),
             "aux_input_tokens_per_step_est": stats.mean([r["aux_input_tokens_est"] for r in rs]),
             "errors": sum(1 for r in rs if r["status"] == "error"),
@@ -715,7 +717,7 @@ def summarize(rows, names):
         calls = stats.paired(base, by[name], "jev_requests", relative=True)
         tokens = stats.paired(base, by[name], field, relative=True)
         out["comparisons"][name] = {"step_sr_diff": success, "jev_requests_rel": calls, "jev_tokens_rel": tokens,
-                                    "token_source": "reported by Jev" if field.endswith("reported") else "estimated",
+                                    "token_source": metering.TOKEN_SOURCES[field],
                                     "verdict": (("PRELIMINARY (fewer than 20 tasks): " if success["tasks"] < 20 else "")
                                                 + stats.verdict(success, calls, tokens, 0.05))}
     return out
@@ -738,8 +740,9 @@ def markdown(summary):
              f"Jev model(s): {', '.join(summary.get('jev_models') or ['?'])} · Text helper: {m.get('text_model')} · "
              f"Token counts: {next(iter(summary['techniques'].values()), {}).get('token_source', '?')} · "
              f"Scorer: official ({OFFICIAL_SCORER.split(' @ ')[0]})", ""]
-    if m["backend"] == "mock":
-        lines += ["> WARNING: MOCK backend — plumbing test only, not research evidence.", ""]
+    if m["backend"] in config.BACKEND_WARNINGS:
+        lines += [f"> WARNING: {config.BACKEND_WARNINGS[m['backend']]}", ""]
+    agent = "Laya" if m["backend"] == "laya" else "Jev"
     if dataset != "original" or not m.get("full_split"):
         lines += ["> NOTE: published numbers below are on the FULL original splits; this run is "
                   + ("a sample" if not m.get("full_split") else "a different dataset version")
@@ -748,7 +751,7 @@ def markdown(summary):
               "| System | Element Acc | Op F1 | Step SR [95% CI] | Task SR |", "|---|---|---|---|---|"]
     for name, s in summary["techniques"].items():
         o = s["official"]
-        lines.append(f"| **Jev: {name}** | {pct(o['element_acc'])} | {pct(o['op_f1'])} | {pct(o['step_sr'])} "
+        lines.append(f"| **{agent}: {name}** | {pct(o['element_acc'])} | {pct(o['op_f1'])} | {pct(o['step_sr'])} "
                      f"[{pct(o['step_sr_ci'][0])}, {pct(o['step_sr_ci'][1])}] | {pct(o['task_sr'])} |")
     for label, ele, f1, sr, task in PUBLISHED.get(m["split"], []):
         lines.append(f"| {label} (paper) | {ele:.1f}% | {f1:.1f}% | {sr:.1f}% | {task:.1f}% |")
@@ -849,8 +852,11 @@ def combined_report(root: Path, splits):
     def cell(o):
         return f"{100 * o['element_acc']:.1f} / {100 * o['op_f1']:.1f} / **{100 * o['step_sr']:.1f}** / {100 * o['task_sr']:.1f}"
 
+    agent = "Laya" if m.get("backend") == "laya" else "Jev"
+    if m.get("backend") in config.BACKEND_WARNINGS:
+        lines[1:1] = ["", f"> WARNING: {config.BACKEND_WARNINGS[m['backend']]}"]
     for name in techniques:
-        lines.append(f"| **Jev: {name}** | " + " | ".join(cell(s["techniques"][name]["official"])
+        lines.append(f"| **{agent}: {name}** | " + " | ".join(cell(s["techniques"][name]["official"])
                                                          for s in summaries.values()) + " |")
     for i, (label, *_ ) in enumerate(PUBLISHED["test_task"]):
         cells = []
