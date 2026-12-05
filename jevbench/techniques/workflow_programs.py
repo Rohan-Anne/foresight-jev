@@ -6,7 +6,9 @@ ActionEngine-style (arXiv 2602.20502) program execution, but the programs are le
   become slots, so `Add 2 of the product "Lamp" ...` yields `Add {1} of the product "{0}" ...` and steps like
   fill "Search products" = {0}. No-op actions (page did not change) are dropped. Demos of one skeleton that disagree
   at a step turn that step into a Jev step.
-* Run: the goal is matched against the skeletons; the most specific match binds the slots. Program steps execute as
+* Run: the goal is matched against the skeletons; the most specific match binds the slots. Each bound value must
+  start like the values that slot was learned from (uppercase, lowercase or digit), so "the capital city of X" does
+  not pass for an article title learned from "Port Amsel". Program steps execute as
   action plans without Jev calls, with fill values taken from the bound slots. A step that the harness cannot
   re-find is resolved here (case-insensitive, any digits); a step that still does not resolve, or a Jev step, is
   decided by Jev. When the program completes, the episode ends without asking Jev for DONE. After `max_misses`
@@ -80,11 +82,16 @@ def induce(goal, steps):
     program = [{"kind": s["kind"], "role": s.get("role"), "label": template(s["label"]),
                 "value": template(s.get("value")) if s["kind"] == "select" else None,
                 "text": template(s.get("text")) if s["kind"] == "fill" else None} for s in steps]
-    return skeleton, program
+    return skeleton, program, slots
 
 
-def merge(programs):
-    """One program per skeleton: steps the demos disagree on become Jev steps."""
+def shape(value):
+    first = value.strip()[:1]
+    return "upper" if first.isupper() else "lower" if first.islower() else "digit" if first.isdigit() else "other"
+
+
+def merge(programs, slot_values):
+    """One program per skeleton: steps the demos disagree on become Jev steps. Slot shapes are those learned."""
     lengths = Counter(len(p) for p in programs)
     length = max(lengths, key=lambda n: (lengths[n], -n))
     same = [p for p in programs if len(p) == length]
@@ -93,7 +100,11 @@ def merge(programs):
         first = steps[0]
         merged.append(first if all(s == first for s in steps) else {"jev": True, "kind": first["kind"],
                                                                     "role": first["role"]})
-    return {"support": len(same), "program": merged}
+    shapes = defaultdict(set)
+    for values in slot_values:
+        for index, value in enumerate(values):
+            shapes[str(index)].add(shape(value))
+    return {"support": len(same), "program": merged, "slot_shapes": {k: sorted(v) for k, v in shapes.items()}}
 
 
 def skeleton_regex(skeleton):
@@ -145,10 +156,10 @@ def build(episode_dirs, out_path):
         if not steps:
             continue
         goal = json.loads((folder / "steps.jsonl").read_text().splitlines()[0])["task_goal"]
-        skeleton, program = induce(goal, steps)
-        groups[skeleton].append(program)
+        skeleton, program, slots = induce(goal, steps)
+        groups[skeleton].append((program, slots))
         used += 1
-    entries = {skeleton: merge(programs) for skeleton, programs in groups.items()}
+    entries = {skeleton: merge([p for p, _ in demos], [s for _, s in demos]) for skeleton, demos in groups.items()}
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps({"source_episodes": used, "programs": entries}, indent=1))
     return used, len(entries)
@@ -156,7 +167,7 @@ def build(episode_dirs, out_path):
 
 class WorkflowPrograms(Technique):
     name = "workflow_programs"
-    version = "2"
+    version = "3"
     group = "A"
     requires = frozenset({"action_plans"})
 
@@ -173,7 +184,8 @@ class WorkflowPrograms(Technique):
         matches = []
         for skeleton, entry in self.library.items():
             found = skeleton_regex(skeleton).fullmatch(info.goal)
-            if found:
+            if found and all(shape(value) in entry["slot_shapes"][key[1:]]
+                             for key, value in found.groupdict().items()):
                 matches.append((literal_length(skeleton), entry["support"], skeleton, found))
         if not matches:
             self.ctx.log("no_program")
