@@ -204,8 +204,16 @@ def metered_client(recorder: Recorder, endpoints: Endpoints, budget=None, timeou
     return httpx.Client(http2=True, timeout=timeout, transport=MeteredTransport(inner, recorder, endpoints, budget))
 
 
+_unguarded_connect = None
+
+
 def guard_sockets(endpoints: Endpoints) -> None:
-    """Refuse TCP connections to model hosts that do not originate inside the metered transport."""
+    """Refuse TCP connections to model hosts that do not originate inside the metered transport, until
+    `release_sockets()`. Installing again replaces the previous guard instead of stacking on it."""
+    global _unguarded_connect
+    if _unguarded_connect is None:
+        _unguarded_connect = socket.socket.connect
+    original = _unguarded_connect
     guarded = set()
     for host, port in endpoints.model_hostports():
         try:
@@ -213,7 +221,6 @@ def guard_sockets(endpoints: Endpoints) -> None:
                 guarded.add((info[4][0], port))
         except OSError:
             continue
-    original = socket.socket.connect
 
     def connect(self, address):
         if self.family in (socket.AF_INET, socket.AF_INET6) and isinstance(address, tuple):
@@ -224,6 +231,13 @@ def guard_sockets(endpoints: Endpoints) -> None:
         return original(self, address)
 
     socket.socket.connect = connect
+
+
+def release_sockets() -> None:
+    global _unguarded_connect
+    if _unguarded_connect is not None:
+        socket.socket.connect = _unguarded_connect
+        _unguarded_connect = None
 
 
 class LocalMeter:

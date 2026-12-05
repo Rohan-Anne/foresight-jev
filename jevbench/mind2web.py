@@ -619,6 +619,7 @@ def run(args):
             print(f"[{t_index + 1}/{len(ids)}] {task_id[:8]} {len(task_rows)} steps", flush=True)
     for server in servers:
         server.stop()
+    metering.release_sockets()
     rows = [r for r in rows if r.get("technique") != "_marker"]
     summary = summarize(rows, names)
     summary["manifest"] = manifest

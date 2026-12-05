@@ -81,14 +81,29 @@ def test_socket_guard_refuses_unmetered_model_connections(tmp_path):
     server = HTTPServer(("127.0.0.1", 0), Quiet)
     port = server.server_address[1]
     threading.Thread(target=server.handle_request, daemon=True).start()
-    original = socket.socket.connect
     try:
         metering.guard_sockets(metering.Endpoints(f"http://127.0.0.1:{port}", None, None))
         with pytest.raises(PermissionError):
             socket.create_connection(("127.0.0.1", port), timeout=2)
     finally:
-        socket.socket.connect = original
+        metering.release_sockets()
         server.server_close()
+
+
+def test_released_guard_lets_the_next_run_check_its_model_server():
+    server = socket.create_server(("127.0.0.1", 0))
+    port = server.getsockname()[1]
+    original = socket.socket.connect
+    try:
+        endpoints = metering.Endpoints(f"http://127.0.0.1:{port}", None, None)
+        metering.guard_sockets(endpoints)
+        metering.guard_sockets(endpoints)
+        metering.release_sockets()
+        assert socket.socket.connect is original
+        socket.create_connection(("127.0.0.1", port), timeout=2).close()
+    finally:
+        socket.socket.connect = original
+        server.close()
 
 
 def test_backend_that_bills_nothing_is_costed_at_jevs_estimated_bill(tmp_path):
