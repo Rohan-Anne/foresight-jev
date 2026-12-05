@@ -91,20 +91,25 @@ All runs on Mind2Web `test_task` (original dataset, top-50 candidates), Jev 1.14
 | Rules + text cut (`text_chars: 1500`) | 30 / 327 | −27.5% [−36.5, −18.5] | −1.0 [−3.1, +1.1] | 82.6% | 93.6% | SUPPORTED |
 | Rule only | 30 / 327 | −17.4% [−27.5, −7.1] | +1.4 [−0.2, +3.5] | 88.4% | not run | SUPPORTED |
 | **Rule only, final** | **100 / 884** | **−19.0% [−25.5, −12.4]** | **+0.1 [−1.2, +1.5]** | **90.4%** | **91.5%** | **SUPPORTED** |
+| Rule only, `test_website` (unseen websites) | 100 / 769 | −12.8% [−18.7, −7.0] | −1.1 [−2.6, +0.4] | 90.2% | 90.2% | SUPPORTED |
+| Rule only, `test_domain` (unseen domains) | 100 / 665 | −3.6% [−6.6, −1.2] | +0.7 [−0.3, +1.7] | 92.2% | 91.9% | SUPPORTED |
 
 Folders: `results/prune-rules-test_task-30`, `results/prune-rules-options-only-30`, `results/prune-rules-options-only-100`. The final run's step SR was 39.0% for `prune_rules` and 38.9% for plain Jev. 44 of 2,652 steps failed because the text helper returned no field value (15, 15 and 14 per technique). The 4,287 Jev calls across the three runs cost about $1.70.
+
+The `test_website` and `test_domain` rows are one run (`results/prune-rules-web-domain-100`) on splits that no decision used. They needed 4,302 Jev calls, about $1.45. Text-helper failures were 7 to 13 steps per technique and split, spread evenly. `test_website` was scored under the previous `harness_hash`, before a fix that releases the socket guard between splits; the fix does not touch measured steps.
 
 ## Interpretation / failure analysis
 
 - **The text cut is what changes Jev's choices.** On the 221 steps of the first run where only the text was cut, Jev chose differently from plain Jev on 18.6% of steps, against 5.9% for two plain runs. The rate barely depends on how much text was cut (16.7% for 1,500 to 3,000 characters, 17.2% above 5,000). Jev reads page text beyond the first 1,500 characters. In PR #1's stand-in run, the same cut changed 0.3% of Laya's decisions, so Laya is not a good proxy for Jev here.
 - **The dropdown rule barely does.** In the final run, the rule changed the request on 261 of 884 steps. There, it chose differently from plain Jev on 13.0% of steps, against 7.7% for the second plain run. On the 623 unchanged steps, the rates were 8.2% and 8.8%. Step SR on the trimmed steps was 31.4% against 33.3%, within noise at this sample size.
 - **Billed savings exceed the offline estimate** (19.0% against 12.4%), because Jev bills dropdown options more heavily than the offline token estimate assumes.
+- **The saving depends on how many dropdowns a site has.** The rule changed Jev's request on 30% of `test_task` steps, 25% of `test_website` steps and 17% of `test_domain` steps, and the billed saving fell with it (−19.0%, −12.8%, −3.6%). On every split, step SR stayed within the 5-point margin and agreement with plain Jev matched plain Jev's own agreement. On the trimmed steps, the rule's choice differed from plain Jev's on 12.4% (`test_website`) and 10.3% (`test_domain`) of steps, against 9.3% and 7.8% for the second plain run.
 - **The money is small.** The rule saves about 2,075 billed tokens per step, about $0.09 per 1,000 steps at $0.042 per million.
 - **Not measured:** offline scoring gives Jev the human's history at every step, so the cost of a changed choice on a live site (extra steps or a failed task) is unknown. Check with `./jb run --suite online_mind2web` before claiming a saving per task.
 
 ## Decision: SUPPORTED for the dropdown rule; per-step LLM pruning REJECTED
 
-- Ship `prune_rules` with its defaults (`options_kept: 3`, no text cut) as the Group B pruning result: −19% billed Jev tokens at the same step SR, with no model call and under 1 ms per step.
+- Ship `prune_rules` with its defaults (`options_kept: 3`, no text cut) as the Group B pruning result: −19% (`test_task`), −13% (`test_website`) and −4% (`test_domain`) billed Jev tokens at the same step SR, with no model call and under 1 ms per step.
 - Stop the per-step Gemma pruner. It loses the gold action on 16% to 57% of steps, and costs about as much as it saves.
 - Hold the text cut until a live check, or until a text reduction that keeps what Jev reads is found. It saves about 10 more points but changes Jev's choice on about 13 more steps in 100.
 - Any future pruner must beat `prune_rules` on the same `prune-eval` sample and on a Jev run.
