@@ -250,6 +250,16 @@ def cmd_memory(args):
         print("No successful TRAIN episodes found. Run a campaign with --split train first.")
 
 
+def cmd_programs(args):
+    from .techniques.workflow_programs import build
+
+    folders = sorted((Path(args.campaign) / "episodes").glob("*"))
+    used, skeletons = build(folders, Path(args.out))
+    print(f"Programs from {used} successful train-split episodes: {skeletons} goal skeletons -> {args.out}")
+    if used == 0:
+        print("No successful TRAIN episodes found. Run a campaign with --split train first.")
+
+
 def cmd_mock(args):
     import time
 
@@ -500,6 +510,12 @@ def main(argv=None):
     p.add_argument("campaign")
     p.add_argument("--out", default=str(config.ROOT / "resources" / "memory.json"))
     p.set_defaults(fn=cmd_memory)
+
+    p = sub.add_parser("programs", help="build workflow programs from successful TRAIN episodes")
+    p.add_argument("action", choices=["build"])
+    p.add_argument("campaign")
+    p.add_argument("--out", default=str(config.ROOT / "resources" / "programs.json"))
+    p.set_defaults(fn=cmd_programs)
 
     sub.add_parser("mock", help="run the free mock Jev/text server standalone").set_defaults(fn=cmd_mock)
 
