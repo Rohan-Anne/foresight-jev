@@ -47,3 +47,18 @@ Where it lost: `wiki.capital` (unseen template), 0/12 vs baseline 8/12. Its goal
 ## v3 (after the v2 test result, so post hoc)
 
 Each slot keeps the shapes of the values it was learned from (first character uppercase, lowercase or digit), and a binding with another shape does not match. Offline check on goals only, with no Jev calls: train 24/28 and dev 20/28 goals match a program, the same as v2, so dev behaviour is unchanged. On test, the only goals whose match changes are the 4 `wiki.capital` goals, which now get plain Jev. No other unseen-template goal matches a program in either version.
+
+### Test result, v3 post hoc (`results/core-test-workflow_programs-v3-posthoc`, commit e3405f6, 76 tasks × 3 trials, baseline rerun)
+
+| Technique | Success [95% CI] | pass^k | Jev calls / ep | Jev input tokens / ep | Text-helper calls / ep | Jev-free decisions | Median s |
+|---|---|---|---|---|---|---|---|
+| baseline | 80.7% [71.5%, 88.6%] | 77.6% | 5.5 | 15,033 | 1.7 | 0.0% | 2.3 |
+| workflow_programs | 80.7% [71.5%, 88.2%] | 76.3% | 3.0 | 5,450 | 0.9 | 44.0% | 0.8 |
+
+| Δ success [95% CI] | Δ Jev calls [95% CI] | Δ Jev input tokens [95% CI] | Δ all input tokens | p (success) | Verdict |
+|---|---|---|---|---|---|
+| −0.0% [−4.4%, +4.4%] | −44.4% [−56.4%, −32.5%] | −20.6% [−32.9%, −9.7%] | −42.4% | 1.000 | SUPPORTED: cheaper and non-inferior |
+
+This verdict comes from a fix made after seeing test results, so it is weaker evidence than a pre-registered run. `wiki.capital` now runs plain Jev (3/12 vs baseline 5/12 this run). The largest remaining gap, `tracker.comment.03` (0/3 vs 3/3), is not the technique: no program matched, so both arms were plain Jev. The text helper typed the comment into the issue search in both arms, and each arm then repeated one branch in all three trials ("Next page" and success vs "Filter" and BLOCKED). In the v2 run the same task was 1/3 vs 1/3.
+
+Interpretation: on goals that match a learned program, the program replaces about 5 Jev calls with 0 to 2, and typing values from the goal instead of the text helper helped (`wiki.section.05`/`.06`: 6/6 vs 2/6). Token savings (−21%) are smaller than call savings (−44%) because the calls that remain are on the larger pages programs cannot cover. Coverage is the limit: one third of test goals match no program, mostly because a train demo used a goal value only once (cabin class, "1 passenger", the email sender).
