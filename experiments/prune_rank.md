@@ -48,3 +48,12 @@ Final command:
 | jev_repeat | −0.3% [−2.1%, +1.5%] | +0.0% | NOT SUPPORTED: no demonstrated cost reduction |
 
 The hypothesis held: tokens −27.8% (target ≥15%), and the step SR CI stays above −5 points. Jev's choice differs from baseline on 29% of steps (noise floor 10%), but the changed choices are right about as often as wrong, so accuracy is unchanged. Not yet run: test_website, test_domain, the combination with `prune_rules`, and a live version (needs a ranker per step).
+
+## Generalization splits, v1 (`results/prune-rank-web-domain-100`, 100 tasks each, no noise-floor arm)
+
+| Split | Jev tokens/step baseline → prune_rank | Δ Jev tokens [95% CI] | Step SR baseline → prune_rank | Δ step SR [95% CI] | Agree w/ baseline | Verdict |
+|---|---|---|---|---|---|---|
+| test_website | 8,811 → 6,215 | −30.3% [−32.2%, −28.2%] | 34.5% → 34.2% | +0.7% [−1.5%, +2.8%] | 72.6% | SUPPORTED: cheaper and non-inferior |
+| test_domain | 7,728 → 5,350 | −30.9% [−31.9%, −29.8%] | 35.6% → 35.8% | +0.7% [−1.4%, +3.0%] | 76.8% | SUPPORTED: cheaper and non-inferior |
+
+SUPPORTED on all three test splits. The saving holds on websites and domains never seen (the ranker was trained on Mind2Web train, like `prune_rules`' evaluation setting).
