@@ -348,7 +348,7 @@ def convert_step(row, k=50):
         tag = e.tag
         label = element_label(e)
         role = e.get("role") or ROLE_BY_TAG.get(tag, tag)
-        base = {"node": node, "role": role, "label": label, "backend_node_id": bid}
+        base = {"node": node, "role": role, "label": label, "backend_node_id": bid, "rank": step_ranks[bid]}
         select_el = e if tag == "select" else _single(e, lambda d: d.tag == "select")
         fill_el = e if _editable(e) else (None if select_el is not None else _single(e, _editable))
         if fill_el is not None:
