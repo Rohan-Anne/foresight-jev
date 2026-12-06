@@ -86,11 +86,31 @@ def stop_all():
 
 
 def isolated_browser_class(cookies=None):
-    """Subclass of the UNMODIFIED upstream Browser that opens its tab inside a fresh browser context."""
+    """Subclass of the UNMODIFIED upstream Browser that opens its tab inside a fresh browser context.
+
+    It also counts failed freshness checks and stale actions by reason in `self.stale`, because upstream retries
+    them silently and an episode can spend its whole budget re-choosing an action that never executes.
+    """
     from jev_ultrafast import browser as module
 
     class IsolatedBrowser(module.Browser):
+        def fresh(self, page, action=None):
+            ok = super().fresh(page, action)
+            if not ok:
+                key = f"fresh_failed:{action['kind'] if action else 'page'}"
+                self.stale[key] = self.stale.get(key, 0) + 1
+            return ok
+
+        def act(self, action, page, text=None):
+            try:
+                return super().act(action, page, text=text)
+            except module.StalePage as error:
+                key = f"act_stale:{action['kind']}:{error}"
+                self.stale[key] = self.stale.get(key, 0) + 1
+                raise
+
         def __init__(self, url):
+            self.stale = {}
             ensure_daemon()
             original = module.cdp
             self.context_id = original("Target.createBrowserContext")["browserContextId"]

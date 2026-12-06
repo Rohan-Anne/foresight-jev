@@ -278,6 +278,7 @@ def run(spec_path: str) -> dict:
     if agent is not None:
         result["agent_status"] = agent.state["status"] if agent.state["status"] in {"done", "blocked"} else None
         result["actions"] = len(agent.state["history"])
+        result["stale"] = getattr(agent.state["browser"], "stale", {})
         write(out / "final.json", {"page": lite(agent.state["page"]), "status": agent.state["status"],
                                    "history": agent.state["history"]})
         try:
